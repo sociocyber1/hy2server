@@ -1,0 +1,63 @@
+name: install on Debian 11 / 12
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: ["11", "12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Debian ${{ matrix.debian }} with systemd
+        run: |
+          docker run -d --name deb --privileged --cgroupns=host \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+            -v "$PWD:/src:ro" debian:${{ matrix.debian }} bash -c '
+              apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+                systemd systemd-sysv dbus openssh-server curl ca-certificates procps &&
+              exec /sbin/init'
+          for i in $(seq 1 150); do
+            s=$(docker exec deb systemctl is-system-running 2>/dev/null || true)
+            case "$s" in running|degraded) break;; esac; sleep 2
+          done
+          docker exec deb systemctl is-system-running || true
+
+      - name: "install.sh unattended (self-signed: no public domain in CI)"
+        run: |
+          docker exec -e HY2_DOMAIN=vpn.hy2test.dev -e HY2_YES=1 -e HY2_SELF_SIGNED=1 \
+            -e HY2_SSH_PORT=2222 -e HY2_FAIL2BAN=1 -e HY2_API_KEY=ci_client_key_123 \
+            deb bash /src/install.sh
+
+      - name: services, SSH port, fail2ban
+        run: |
+          docker exec deb hy2ctl status
+          docker exec deb systemctl is-active hy2-server hy2api hy2-porthop
+          docker exec deb ss -ltn | grep -q ':2222 '
+          docker exec deb fail2ban-client status sshd
+          docker exec deb nft list table inet hy2hop
+
+      - name: self-test inside (TCP, UDP DNS + STUN, re-create)
+        run: docker exec deb hy2ctl test
+
+      - name: from outside — hy2tui-style API calls + hop port through PREROUTING
+        run: bash tests/outside.sh deb
+
+      - name: update keeps keys
+        run: |
+          docker exec deb hy2ctl add keepme >/dev/null
+          docker exec -e HY2_YES=1 deb bash /src/install.sh update
+          docker exec deb hy2ctl list | grep -q keepme
+
+      - name: logs
+        if: always()
+        run: |
+          docker exec deb journalctl -u hy2-server -u hy2api -u fail2ban --no-pager -n 120 || true
+          docker exec deb tail -n 80 /var/log/hy2server-install.log || true
