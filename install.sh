@@ -300,8 +300,9 @@ fix_bullseye_sources() {
   # Debian 11 left LTS in 2026: bullseye-security (and later bullseye itself) moved to
   # archive.debian.org, and apt-get fails with 404 until the sources point there
   [[ "${ID:-}:${VERSION_ID:-}" == debian:11 ]] || return 0
-  local f moved=0
-  if ! curl -fsI -m 10 http://deb.debian.org/debian-security/dists/bullseye-security/Release >/dev/null 2>&1; then
+  local f moved=0 force=${1:-}
+  # the index may still answer while the packages are already gone: "force" after a failed install
+  if [[ -n "$force" ]] || ! curl -fsI -m 10 http://deb.debian.org/debian-security/dists/bullseye-security/Release >/dev/null 2>&1; then
     for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
       [[ -f "$f" ]] && grep -qE '^[^#]*bullseye-security' "$f" || continue
       cp -n "$f" "$f.hy2server.bak"
@@ -330,7 +331,12 @@ apt_install() {
   ((F2B)) && pkgs+=(fail2ban python3-systemd)
   spin "Обновляю список пакетов" apt-get -o DPkg::Lock::Timeout=300 update -q
   echo "packages: ${pkgs[*]}" >>"$LOG"
-  spin "Ставлю пакеты (${#pkgs[@]})" apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends "${pkgs[@]}"
+  if ! spin "Ставлю пакеты (${#pkgs[@]})" apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends "${pkgs[@]}"; then
+    [[ "${ID:-}:${VERSION_ID:-}" == debian:11 ]] || die "apt-get не смог поставить пакеты (журнал: $LOG)"
+    fix_bullseye_sources force
+    spin "Обновляю список пакетов (archive.debian.org)" apt-get -o DPkg::Lock::Timeout=300 update -q
+    spin "Ставлю пакеты (${#pkgs[@]})" apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends "${pkgs[@]}"
+  fi
 }
 
 tune_sysctl() {

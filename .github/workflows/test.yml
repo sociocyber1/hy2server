@@ -33,7 +33,8 @@ jobs:
             s=$(docker exec deb systemctl is-system-running 2>/dev/null || true)
             case "$s" in running|degraded) break;; esac; sleep 2
           done
-          docker exec deb systemctl is-system-running || { docker logs deb 2>&1 | tail -40; exit 1; }
+          s=$(docker exec deb systemctl is-system-running 2>/dev/null || true); echo "systemd: $s"
+          case "$s" in running|degraded) ;; *) docker logs deb 2>&1 | tail -40; exit 1;; esac
 
       - name: "install.sh unattended (self-signed: no public domain in CI)"
         run: |
