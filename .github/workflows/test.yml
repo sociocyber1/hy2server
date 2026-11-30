@@ -21,8 +21,13 @@ jobs:
           docker run -d --name deb --privileged --cgroupns=host \
             -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
             -v "$PWD:/src:ro" debian:${{ matrix.debian }} bash -c '
+              # bootstrap only: Debian 11 security updates live on archive.debian.org now;
+              # the original sources are put back so install.sh has to fix them itself
+              cp /etc/apt/sources.list /tmp/sources.orig 2>/dev/null || true
+              sed -i "s#deb.debian.org/debian-security#archive.debian.org/debian-security#" /etc/apt/sources.list 2>/dev/null || true
               apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
                 systemd systemd-sysv dbus openssh-server curl ca-certificates procps &&
+              { [ ! -f /tmp/sources.orig ] || cp /tmp/sources.orig /etc/apt/sources.list; } &&
               exec /sbin/init'
           for i in $(seq 1 150); do
             s=$(docker exec deb systemctl is-system-running 2>/dev/null || true)

@@ -31,7 +31,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 CONF_PATH = os.environ.get("HY2API_CONFIG", "/etc/hy2api/config.json")
 LIB_DIR = os.environ.get("HY2API_LIB", "/usr/local/lib/hy2api")
 

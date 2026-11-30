@@ -14,7 +14,7 @@
 set -Eeuo pipefail
 umask 022
 
-HY2S_VERSION="1.0.0"
+HY2S_VERSION="1.0.1"
 REPO="${HY2_REPO:-sociocyber1/hy2server}"
 BRANCH="${HY2_BRANCH:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
@@ -296,8 +296,36 @@ check_os() {
   ok "архитектура: $ARCH"
 }
 
+fix_bullseye_sources() {
+  # Debian 11 left LTS in 2026: bullseye-security (and later bullseye itself) moved to
+  # archive.debian.org, and apt-get fails with 404 until the sources point there
+  [[ "${ID:-}:${VERSION_ID:-}" == debian:11 ]] || return 0
+  local f moved=0
+  if ! curl -fsI -m 10 http://deb.debian.org/debian-security/dists/bullseye-security/Release >/dev/null 2>&1; then
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+      [[ -f "$f" ]] && grep -qE '^[^#]*bullseye-security' "$f" || continue
+      cp -n "$f" "$f.hy2server.bak"
+      sed -i -E '/^[^#]*bullseye-security/ s#https?://[a-z0-9.-]*debian\.org/debian-security/?#http://archive.debian.org/debian-security#' "$f"
+      moved=1
+    done
+  fi
+  if ! curl -fsI -m 10 http://deb.debian.org/debian/dists/bullseye/Release >/dev/null 2>&1; then
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+      [[ -f "$f" ]] && grep -qE '^[^#]*deb\.debian\.org/debian/? bullseye' "$f" || continue
+      cp -n "$f" "$f.hy2server.bak"
+      sed -i -E 's#https?://deb\.debian\.org/debian/?( bullseye)#http://archive.debian.org/debian\1#' "$f"
+      moved=1
+    done
+  fi
+  if ((moved)); then
+    echo 'Acquire::Check-Valid-Until "false";' >/etc/apt/apt.conf.d/99hy2server-archive
+    ok "Debian 11 больше не поддерживается — пакеты берутся из archive.debian.org (копия: *.hy2server.bak)"
+  fi
+}
+
 apt_install() {
   export DEBIAN_FRONTEND=noninteractive
+  fix_bullseye_sources
   local pkgs=(curl ca-certificates openssl python3 nftables iproute2 procps qrencode certbot)
   ((F2B)) && pkgs+=(fail2ban python3-systemd)
   spin "Обновляю список пакетов" apt-get -o DPkg::Lock::Timeout=300 update -q
