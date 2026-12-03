@@ -157,14 +157,24 @@ ask() { # ask VAR "question" [default]
   printf -v "$__v" '%s' "$ans"
 }
 
-yesno() { # yesno "question" Y|N [ENV_VALUE]
-  local q=$1 def=$2 env=${3:-} ans
-  if [[ -n "$env" ]]; then [[ "$env" =~ ^(1|y|Y|yes|да)$ ]]; return; fi
-  if ((!INTERACTIVE)); then [[ $def == Y ]]; return; fi
+yesno() {
+  local q=$1 def=$2 env=${3:-} ans=
+
+  if [[ -n "$env" ]]; then
+    [[ "$env" =~ ^(1|y|Y|yes|да)$ ]]
+    return
+  fi
+
+  if ((!INTERACTIVE)); then
+    [[ $def == Y ]]
+    return
+  fi
+
   ask ans "$q $([[ $def == Y ]] && echo '[Д/н]' || echo '[д/Н]')" ""
   [[ -z "$ans" ]] && ans=$def
   [[ "$ans" =~ ^([yYдД]|yes|да)$ ]]
 }
+
 
 rand() { python3 -c 'import secrets,string,sys; a=string.ascii_letters+string.digits; print("".join(secrets.choice(a) for _ in range(int(sys.argv[1]))))' "$1"; }
 
